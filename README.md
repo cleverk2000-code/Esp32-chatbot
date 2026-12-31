@@ -1,4 +1,4 @@
-# Ariya BOX · 0.2.0
+# Ariya BOX · 0.2.1
 
 Waveshare ESP32-S3-Touch-LCD-1.85C-BOX용 ESPHome 펌웨어와 Home Assistant 로컬 앱입니다. 실제 기기 투입 전 개발판입니다.
 
@@ -56,3 +56,11 @@ python -m unittest discover -s tests -v
 g++ -std=c++20 -O3 tests/preview.cpp -o /tmp/ariya-preview
 PYTHONPATH=. python tests/preview.py | /tmp/ariya-preview | ffmpeg -f rawvideo -pix_fmt rgb565be -s 360x360 -r 30 -i pipe: -vf 'scale=720:720:flags=lanczos,format=yuv420p' -c:v libx264 -crf 15 -movflags +faststart Ariya-Motion.mp4
 ```
+
+## 0.2.1 · 통신 복구
+
+운영 중에는 ADB가 필요하지 않습니다. 태블릿이 로컬 앱에 WSS 연결을 열고, 로컬 앱이 ESPHome API에 별도로 연결합니다. 연결 주소는 집 안에서 HA의 내부 주소로 해석되고 인증서 이름이 일치하는 호스트를 권장합니다. 외부 접속용 역방향 프록시나 포트 포워딩은 필요하지 않습니다.
+
+Y700 개발 브랜치는 음성 처리와 연결 확인을 별도 스레드로 수행합니다. 실패가 감지되면 1초부터 최대 15초까지 간격을 늘려 재시도합니다. 단절 감지와 TLS 연결에 걸리는 시간은 별도입니다. HA 측은 지연된 음성 쓰기를 400 ms에 중단하고 이전 연결의 미완료 마이크 응답을 폐기합니다. 진행 중인 대화를 복구하지는 않습니다.
+
+로컬 테스트에는 임시 인증서를 만드는 openssl이 필요합니다. Python 클라이언트로 연결 재수립과 음성 전송을 검증하며 Android Wi-Fi 절전, 앱 강제 종료, 실기 지연 시간은 별도 확인 대상입니다.

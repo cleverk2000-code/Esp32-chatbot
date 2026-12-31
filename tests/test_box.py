@@ -118,3 +118,64 @@ class BoxTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(offset[-2:],bytes(2))
         clipped=self.box.filter_mic(b'\xff\x7f\x00\x80'*160)
         self.assertEqual(len(clipped),640)
+
+    async def test_stale_pcm_dropped_on_tablet_replacement(self):
+        b = self.box
+        peer = AsyncMock()
+        async def reconnect(*args,**kwargs):
+            b.ws = peer
+            return types.SimpleNamespace(success=True,response_data=json.dumps(
+                dict(enabled=True,audio=voice.hex(),tap=False)).encode())
+        self.client.execute_service.side_effect = reconnect
+        await b.tick(self.client,None)
+        peer.send_bytes.assert_not_called()
+
+    async def test_tablet_write_failure_does_not_reset_esp(self):
+        b = self.box
+        b.ws.send_bytes.side_effect = ConnectionResetError()
+        b.phase = LISTEN
+        await self.tick(voice)
+        await asyncio.sleep(.01)
+        self.assertEqual(b.phase,IDLE)
+        b.ws.close.assert_awaited_once()
+
+    async def test_wss_restart(self):
+        import tempfile,subprocess,ssl
+        from aiohttp import ClientSession
+        b = self.box
+        b.ws = None
+        with tempfile.TemporaryDirectory() as folder:
+            crt,key = folder+'/test.crt', folder+'/key.pem'
+            subprocess.run(['openssl','req','-x509','-newkey','rsa:2048','-nodes','-days','1',
+                            '-subj','/CN=localhost','-addext','subjectAltName=IP:127.0.0.1',
+                            '-keyout',key,'-out',crt],check=True,stderr=subprocess.DEVNULL)
+            server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            server.load_cert_chain(crt,key)
+            client = ssl.create_default_context(cafile=crt)
+            async with ClientSession() as session:
+                port = 0
+                for attempt in range(3):
+                    app=web.Application()
+                    app.router.add_get('/box',b.tablet)
+                    runner=web.AppRunner(app,shutdown_timeout=.1)
+                    await runner.setup()
+                    try:
+                        await web.TCPSite(runner,'127.0.0.1',port,ssl_context=server).start()
+                        port=runner.addresses[0][1]
+                        ws=await session.ws_connect(f'wss://127.0.0.1:{port}/box',ssl=client,
+                            headers={'Authorization':'Bearer '+'a'*32})
+                        self.assertEqual(b.phase,IDLE)
+                        await self.tick(voice)
+                        self.assertEqual((await ws.receive_bytes(timeout=2))[0],0)
+                        await self.tick(tap=True)
+                        self.assertEqual(await ws.receive_bytes(timeout=2),bytes([1]))
+                        if attempt==0:
+                            await ws.close()
+                        elif attempt==1:
+                            b.ws._req.transport.abort()
+                            await asyncio.wait_for(ws.receive(),2)
+                    finally:
+                        await runner.cleanup()
+                        await ws.close()
+                    self.assertIsNone(b.ws)
+                    self.assertEqual(b.phase,IDLE)

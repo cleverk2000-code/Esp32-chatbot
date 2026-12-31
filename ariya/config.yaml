@@ -1,6 +1,6 @@
 name: Ariya BOX
 slug: ariya_box
-version: "0.2.0"
+version: "0.2.1"
 description: Waveshare 1.85C • Y700 Voice • DLNA
 arch: [amd64, aarch64]
 startup: application

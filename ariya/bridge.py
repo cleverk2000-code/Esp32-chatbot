@@ -106,8 +106,14 @@ class Box(asyncio.DatagramProtocol):
             raise web.HTTPForbidden()
         if self.ws is not None:
             raise web.HTTPConflict()
-        ws = web.WebSocketResponse(heartbeat=15, max_msg_size=8000000)
-        await ws.prepare(req)
+        ws = web.WebSocketResponse(heartbeat=6, max_msg_size=8000000)
+        if getattr(self, "_pairing", False):
+            raise web.HTTPConflict()
+        self._pairing = True
+        try:
+            await ws.prepare(req)
+        finally:
+            self._pairing = False
         self.ws = ws
         try:
             async for msg in ws:
@@ -144,17 +150,31 @@ class Box(asyncio.DatagramProtocol):
             self.reset()
         return ws
 
+    async def send_tablet(self, packet):
+        # A slow or missing tablet must not tear down ESPHome or replay old PCM.
+        peer = self.ws
+        if peer is None:
+            return False
+        try:
+            await asyncio.wait_for(peer.send_bytes(packet), timeout=.4)
+            return self.ws is peer
+        except (TimeoutError, ConnectionError, RuntimeError):
+            if self.ws is peer:
+                self.reset()
+                asyncio.create_task(peer.close())
+            return False
+
     async def greet(self):
         self.reset()
         self.phase, self.waiting = HELLO, True
         self.deadline = time.monotonic()+18
-        await self.ws.send_bytes(bytes([1]))
+        await self.send_tablet(bytes([1]))
 
     async def tick(self, client, service):
         now = time.monotonic()
         if self.deadline and now > self.deadline:
             if self.phase==LISTEN and self.ws:
-                await self.ws.send_bytes(bytes([4]))
+                await self.send_tablet(bytes([4]))
             if self.waiting and self.ws:
                 await self.ws.close()
             self.reset()
@@ -168,18 +188,19 @@ class Box(asyncio.DatagramProtocol):
             phase = MUSIC if self.music or now<self.music_until else IDLE if self.ws else LOST
         buf = self.music if phase == MUSIC else self.queue
         chunk = bytes(buf[:3840])
+        peer = self.ws
         result = await client.execute_service(service, {'stage': phase, 'pcm': chunk.hex(), 'pixels': self.panel.pixels(phase,now)},
                                               return_response=True, timeout=2)
         if not result or not result.success:
             raise ConnectionError()
         data = json.loads(result.response_data)
         self.states["fps"] = data.get("fps10",0)/10
-        if self.phase != phase and phase not in (LOST, MUSIC):
+        if peer is not self.ws or (self.phase != phase and phase not in (LOST, MUSIC)):
             return
         if not data['enabled'] and phase != MUSIC:
             if self.phase != IDLE:
                 if self.ws and self.phase==LISTEN:
-                    await self.ws.send_bytes(bytes([4]))
+                    await self.send_tablet(bytes([4]))
                 self.reset()
             return
         if data['tap'] and self.ws and self.phase == IDLE:
@@ -194,14 +215,15 @@ class Box(asyncio.DatagramProtocol):
             return
         raw = self.filter_mic(raw)
         if phase == IDLE:
-            await self.ws.send_bytes(bytes([0])+raw)
+            await self.send_tablet(bytes([0])+raw)
         elif phase == LISTEN:
-            await self.ws.send_bytes(bytes([3])+raw)
+            if not await self.send_tablet(bytes([3])+raw):
+                return
             if not self.voice.feed(raw):
                 return
             self.phase, self.waiting = THINK, True
             self.deadline = time.monotonic()+45
-            await self.ws.send_bytes(bytes([2]))
+            await self.send_tablet(bytes([2]))
 
     def update(self, state):
         if isinstance(state, esp.SwitchState):
