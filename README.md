@@ -1,4 +1,4 @@
-# Ariya BOX · 0.1.0
+# Ariya BOX · 0.2.0
 
 Waveshare ESP32-S3-Touch-LCD-1.85C-BOX용 ESPHome 펌웨어와 Home Assistant 로컬 앱입니다. 실제 기기 투입 전 개발판입니다.
 
@@ -43,3 +43,16 @@ python -m unittest discover -s tests -v
 실기 전 확인할 항목은 LCD 리셋과 색상, I²C 확장기 주소(기본 0x20, 스캔에서 0x24이면 exp_address 수정), 마이크 채널과 신호 크기, Google 외부 PCM, TTS 지연, DLNA 디코딩과 경로 복귀, 가사 싱크입니다. Android 빌드, HA 앱 설치와 종단 간 재생 검증은 남아 있습니다.
 
 [제조사 회로도 및 자료](https://docs.waveshare.com/ESP32-S3-Touch-LCD-1.85C/Resources-And-Documents) · [ST77916 패널 레지스터 및 핀 참고](https://github.com/patrick3399/esphome_components/blob/main/devices/waveshare/esp32s3-touch-lcd-1.85c.yaml) · [HA DLNA](https://www.home-assistant.io/integrations/dlna_dmr/) · [Google 외부 입력](https://developer.android.com/reference/android/speech/RecognizerIntent#EXTRA_AUDIO_SOURCE)
+
+## 0.2.0 · 표정과 움직임
+
+로봇의 외장, 유리 반사와 배경은 시작 시 PSRAM에 한 번 계산합니다. 표정, 시선, 기울기와 크기는 경과 시간에 맞춰 바뀝니다. 인사 중에는 눈웃음과 윙크, 질문 중에는 고개 기울임, 생각 중에는 위를 보는 표정과 움직이는 점 세 개가 나타납니다. 답변과 인사는 스피커가 받은 PCM을 20 ms 구간으로 분석해 입을 움직이고 음악은 같은 신호로 머리 움직임을 조절합니다. 재생 시점은 버퍼 기록량으로 추정하므로 실제 I²S 지연은 실기에서 조정해야 합니다.
+
+33 ms 간격으로 화면을 갱신하도록 설정하고, 바뀐 세로 영역만 RGB565 행 단위로 보냅니다. 실제 완료된 그리기 호출 수를 약 3초마다 집계하여 HA 앱에 표시합니다. 이는 LCD 패널의 물리적 주사율과 다를 수 있습니다. 실기에서 음성 끊김과 프레임 속도를 함께 점검하세요.
+
+개발용 미리보기는 실제 그리기 함수에 예시 자막과 모의 음량을 넣어 15초간 실행합니다. 저장소 루트에서 아래와 같이 재현할 수 있습니다. C++20, Python, Pillow, fonts-noto-cjk, FFmpeg가 필요합니다.
+
+```sh
+g++ -std=c++20 -O3 tests/preview.cpp -o /tmp/ariya-preview
+PYTHONPATH=. python tests/preview.py | /tmp/ariya-preview | ffmpeg -f rawvideo -pix_fmt rgb565be -s 360x360 -r 30 -i pipe: -vf 'scale=720:720:flags=lanczos,format=yuv420p' -c:v libx264 -crf 15 -movflags +faststart Ariya-Motion.mp4
+```

@@ -28,7 +28,9 @@ display:
     invert_colors: true
     cs_pin: GPIO21
     reset_pin: {pca9554: expander, number: 1}
-    update_interval: 100ms
+    update_interval: 33ms
+    auto_clear_enabled: false
+    buffer_size: 100%
     lambda: |-
       ariya::draw(it, millis(), (id(awake).state || ariya::phase == 7) ? ariya::phase : 6);
     # ST77916 hardware register values, see README for panel reference

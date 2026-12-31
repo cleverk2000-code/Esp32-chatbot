@@ -173,6 +173,7 @@ class Box(asyncio.DatagramProtocol):
         if not result or not result.success:
             raise ConnectionError()
         data = json.loads(result.response_data)
+        self.states["fps"] = data.get("fps10",0)/10
         if self.phase != phase and phase not in (LOST, MUSIC):
             return
         if not data['enabled'] and phase != MUSIC:

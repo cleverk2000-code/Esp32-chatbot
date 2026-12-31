@@ -29,7 +29,7 @@ aside{font-size:14px;color:#b8c6df}p{font-size:14px;line-height:1.6;color:#b8c6d
 <input type="range" id="volume" max="85" disabled>
 <label for="screen">화면 밝기<output id="b"></output></label>
 <input type="range" id="screen" max="100" disabled>
-<aside>DLNA 수신기 <output id="dlna"></output></aside></article></main>
+<aside>화면 갱신 속도 <output id="fps"></output></aside><br><aside>DLNA 수신기 <output id="dlna"></output></aside></article></main>
 <script>
 const el=id=>document.getElementById(id);
 const names=['듣고 있어요','안녕하세요!','말씀하세요','생각 중이에요','대답 중이에요','연결 대기','마이크 꺼짐','음악 재생 중'];
@@ -39,6 +39,7 @@ async function refresh(){
  const s=await r.json();
  el('phase').textContent=!s.box?'스피커 연결 대기':names[s.phase===7?7:!s.listen?6:!s.tablet?5:s.phase];
  el('link').textContent='BOX '+(s.box?'연결됨':'오프라인')+' · Y700 '+(s.tablet?'연결됨':'오프라인');
+ el('fps').textContent=s.box&&s.fps?s.fps.toFixed(1)+' fps':'—';
  el('dlna').textContent=s.dlna?'Ariya BOX · 실행 중':'꺼짐';
  el('track').hidden=!s.track; el('track').textContent='최근 검색 · '+s.track;
  el('talk').disabled=!(s.box&&s.tablet&&s.listen&&[0,7].includes(s.phase));
