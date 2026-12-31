@@ -1,0 +1,32 @@
+substitutions:
+  exp_address: "0x20"
+  mic_bus: audio_bus
+  mic_side: left
+packages:
+  base: !include common.yaml
+  display: !include lcd.yaml
+i2s_audio:
+  - id: audio_bus
+    i2s_mclk_pin: GPIO2
+    i2s_lrclk_pin: GPIO38
+    i2s_bclk_pin: GPIO48
+    full_duplex: true
+audio_adc:
+  - platform: es7210
+    sample_rate: 16000
+    mic_gain: 24dB
+audio_dac:
+  - platform: es8311
+    id: codec
+    sample_rate: 16000
+    bits_per_sample: 16bit
+    use_microphone: false
+speaker:
+  - id: !extend sound
+    audio_dac: codec
+switch:
+  - platform: gpio
+    pin: GPIO15
+    id: amplifier
+    internal: true
+    restore_mode: ALWAYS_ON

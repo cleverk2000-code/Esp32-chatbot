@@ -1,0 +1,62 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>아리야 BOX</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0a1128;color:#f3f5ff;font:16px system-ui,sans-serif}main{margin:0 auto;max-width:550px;padding:25px 18px}
+header,section,label,aside{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{color:#77eddb;font-weight:750;letter-spacing:2px}small{letter-spacing:0;color:#b3c2da}
+article{background:#162241;border-radius:25px;padding:21px;margin-top:15px}
+section{justify-content:flex-start}h1{margin:0 0 7px;font-size:24px}
+img,svg{flex:none;width:108px}label{margin:12px 0}input{accent-color:#63e2cf;cursor:pointer}
+input[type=range]{width:100%;margin:0 0 14px}input[type=checkbox]{width:24px;height:24px}
+button{width:100%;border:none;border-radius:16px;padding:15px;font:inherit;font-weight:bold;background:#7ae8d8;color:#101930}
+:disabled{opacity:.4}output{color:#87e2db;font-variant-numeric:tabular-nums}
+aside{font-size:14px;color:#b8c6df}p{font-size:14px;line-height:1.6;color:#b8c6df;overflow-wrap:anywhere}
+</style>
+<main>
+<header>ARIYA <small>Waveshare · 1.85C BOX</small></header>
+<article><section>
+<svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="56" fill="#0a1128" stroke="#69e3d0" stroke-width="2"/>
+<path d="M50 75Q60 84 70 75" stroke="#fff5dc" stroke-width="4" stroke-linecap="round" fill="none"/>
+<g fill="#ff8092"><ellipse cx="28" cy="70" rx="6" ry="3"/><ellipse cx="92" cy="70" rx="6" ry="3"/></g>
+<g fill="#74e6d9"><circle cx="38" cy="52" r="11"/><circle cx="82" cy="52" r="11"/><circle cx="60" cy="23" r="3"/></g>
+<g fill="white"><circle cx="35" cy="48" r="4"/><circle cx="79" cy="48" r="4"/></g></svg>
+<div><h1 id="phase">연결 확인 중</h1><small id="link"></small></div></section>
+<p id="track" hidden></p>
+<button id="talk" disabled>말 걸기</button></article>
+<article><label>아리야 호출 듣기<input type="checkbox" id="listen" disabled></label>
+<p>켜면 마이크 소리가 HA를 거쳐 Y700에 전달돼요. 질문은 Google에서 인식하고 일반 질문 텍스트는 Groq로 전송돼요.</p>
+<label for="volume">스피커 음량<output id="v"></output></label>
+<input type="range" id="volume" max="85" disabled>
+<label for="screen">화면 밝기<output id="b"></output></label>
+<input type="range" id="screen" max="100" disabled>
+<aside>DLNA 수신기 <output id="dlna"></output></aside></article></main>
+<script>
+const el=id=>document.getElementById(id);
+const names=['듣고 있어요','안녕하세요!','말씀하세요','생각 중이에요','대답 중이에요','연결 대기','마이크 꺼짐','음악 재생 중'];
+async function refresh(){
+ try{
+ const r=await fetch('./state',{cache:'no-store'});if(!r.ok)throw Error();
+ const s=await r.json();
+ el('phase').textContent=!s.box?'스피커 연결 대기':names[s.phase===7?7:!s.listen?6:!s.tablet?5:s.phase];
+ el('link').textContent='BOX '+(s.box?'연결됨':'오프라인')+' · Y700 '+(s.tablet?'연결됨':'오프라인');
+ el('dlna').textContent=s.dlna?'Ariya BOX · 실행 중':'꺼짐';
+ el('track').hidden=!s.track; el('track').textContent='최근 검색 · '+s.track;
+ el('talk').disabled=!(s.box&&s.tablet&&s.listen&&[0,7].includes(s.phase));
+ el('listen').checked=!!s.listen;
+ for(const k of ['listen','screen','volume']){
+ const a=el(k);a.disabled=!s.box||s[k]==null;
+ if(k!=='listen'&&document.activeElement!==a){a.value=s[k]||0;a.oninput()}
+ }
+ }catch{el('phase').textContent='앱 연결 대기';document.querySelectorAll('input,button').forEach(a=>a.disabled=true)}
+}
+async function send(key,value){
+ try{await fetch('./state',{method:'POST',headers:{'Content-Type':'application/json','X-Box':'1'},body:JSON.stringify({key,value})})}
+ finally{setTimeout(refresh,300)}
+}
+el('talk').onclick=()=>send('talk',1);
+el('listen').onchange=e=>send('listen',+e.target.checked);
+for(const k of ['screen','volume']){
+ const a=el(k);a.onchange=()=>{send(k,+a.value);a.blur()};a.oninput=()=>el(k==='screen'?'b':'v').textContent=a.value+'%';
+}
+refresh();setInterval(refresh,1200)
+</script></html>

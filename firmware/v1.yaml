@@ -1,0 +1,14 @@
+substitutions:
+  exp_address: "0x20"
+  mic_bus: mic_clock
+  mic_side: right
+packages:
+  base: !include common.yaml
+  display: !include lcd.yaml
+i2s_audio:
+  - id: audio_bus
+    i2s_lrclk_pin: GPIO38
+    i2s_bclk_pin: GPIO48
+  - id: mic_clock
+    i2s_lrclk_pin: GPIO2
+    i2s_bclk_pin: GPIO15

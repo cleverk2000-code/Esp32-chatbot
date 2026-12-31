@@ -1,0 +1,32 @@
+name: Ariya BOX
+slug: ariya_box
+version: "0.1.0"
+description: Waveshare 1.85C • Y700 Voice • DLNA
+arch: [amd64, aarch64]
+startup: application
+boot: auto
+host_network: true
+ingress: true
+ingress_port: 8764
+panel_icon: mdi:robot-happy-outline
+map: [ssl:ro]
+options:
+  device: ariya-box.local
+  api_key: ""
+  token: ""
+  cert: fullchain.pem
+  key: privkey.pem
+  dlna: false
+  interface: eth0
+  mic_gain_db: 3
+  threshold: 450
+schema:
+  device: str
+  api_key: password
+  token: password
+  cert: str
+  key: str
+  dlna: bool
+  interface: str
+  mic_gain_db: int(-12,18)
+  threshold: int(50,8000)
