@@ -1,0 +1,17 @@
+name: Y700 Manager
+slug: y700_manager
+version: "1.0.0"
+description: Y700 Voice 설정과 상태 관리
+arch: [amd64, aarch64]
+startup: application
+boot: auto
+init: false
+ingress: true
+ingress_port: 18764
+panel_icon: mdi:tablet-dashboard
+ports:
+  18765/tcp: 18765
+ports_description:
+  18765/tcp: Y700 local pinned WSS
+options: {}
+schema: {}
