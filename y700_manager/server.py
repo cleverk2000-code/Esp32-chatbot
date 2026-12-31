@@ -31,7 +31,7 @@ def validate(q):
         return bool(re.fullmatch("[FM][1-5]",v))
     if not re.fullmatch("-?[0-9]{1,3}",v):
         return False
-    return int(v) in {"rate":range(75,126),"gain":range(-6,13),"sensitivity":range(101),"fade":(300,500,700)}.get(name,())
+    return int(v) in {"rate":range(75,126),"pitch":range(85,126),"gain":range(-6,13),"sensitivity":range(101),"fade":(300,500,700)}.get(name,())
 
 async def tablet(request):
     global client, last, state

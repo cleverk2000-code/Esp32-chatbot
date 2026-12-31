@@ -8,7 +8,7 @@
 <section><details><summary>태블릿 연결 관리</summary><input id="host" placeholder="HA 내부 IPv4 주소"><button onclick="pair()">연결 코드 표시</button><textarea hidden id="code" readonly></textarea><p>연결 코드는 비밀번호처럼 보관하세요. 연결 해제 시 기존 코드는 폐기됩니다.</p><button onclick="if(confirm('현재 연결을 해제할까요?'))act({op:'revoke'})">연결 해제</button></details></section>
 <script>
 const el=x=>document.getElementById(x);
-const fields={sensitivity:['민감도 (%)',0,100],gain:['게인 (dB)',-6,12],engine:['TTS',['supertonic','google']],speaker:['목소리',['F1','F2','F3','F4','F5','M1','M2','M3','M4','M5']],rate:['읽기 속도 (%)',75,125],fade:['화면 전환',['300','500','700']]};
+const fields={sensitivity:['민감도 (%)',0,100],gain:['게인 (dB)',-6,12],engine:['TTS',['supertonic','google']],speaker:['목소리',['F1','F2','F3','F4','F5','M1','M2','M3','M4','M5']],rate:['읽기 속도 (%)',75,125],pitch:['음높이 (%)',85,125],fade:['화면 전환',['300','500','700']]};
 for(const [k,[title,a,b]] of Object.entries(fields)){
 const row=document.createElement('label');row.append(title);
 const input=document.createElement(b?'input':'select');input.id=k;
