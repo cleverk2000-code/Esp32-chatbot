@@ -1,0 +1,8 @@
+**/secrets.yaml
+**/.esphome/
+**/__pycache__/
+*.pem
+*.jks
+*.apk
+*.bin
+local.properties
