@@ -38,22 +38,35 @@ def resample(data):
 
 
 class Utterance:
-    def __init__(self, threshold):
-        self.threshold = threshold
+    def __init__(self, threshold, silence_ms=1150, max_ms=15000, floor=None):
+        self.threshold = max(50, int(threshold))
+        self.silence_bytes = max(16000, int(silence_ms * 32))
+        self.max_bytes = max(64000, int(max_ms * 32))
+        self.floor = float(floor) if floor is not None else min(120.0, self.threshold * 0.35)
         self.data = bytearray()
         self.voiced = self.silence = 0
 
+    def gate(self):
+        # Adapt down for quiet child voices in quiet rooms and rise above steady noise.
+        if self.floor * 2.2 < self.threshold:
+            return max(140.0, self.floor * 2.2)
+        return min(max(self.threshold * 1.8, 1200.0), max(float(self.threshold), self.floor * 1.45))
+
     def feed(self, data):
         self.data.extend(data)
-        if audioop.rms(data, 2) >= self.threshold:
+        rms = audioop.rms(data, 2)
+        if rms >= self.gate():
             self.voiced += len(data)
             self.silence = 0
         else:
             self.silence += len(data)
+            if rms < self.threshold or self.voiced == 0:
+                rate = 0.15 if rms < self.floor else 0.04
+                self.floor = max(25.0, min(self.threshold * 1.4, self.floor + (rms - self.floor) * rate))
         if self.voiced < 3840 and self.silence > 16000:
             self.voiced = 0
             del self.data[:-9600]
-        return self.voiced >= 3840 and (self.silence >= 22400 or len(self.data) >= 320000)
+        return self.voiced >= 3840 and (self.silence >= self.silence_bytes or len(self.data) >= self.max_bytes)
 
 
 class Box(asyncio.DatagramProtocol):
@@ -62,6 +75,7 @@ class Box(asyncio.DatagramProtocol):
         self.opts = opts
         self.gain = 10**(opts.get("mic_gain_db",3)/20)
         self.prev_x = self.prev_y = 0
+        self.ambient_floor = min(120.0, max(50, int(opts.get('threshold', 450))) * 0.35)
         self.music_until = 0
         self.ws = self.device = None
         self.states = {}
@@ -70,6 +84,20 @@ class Box(asyncio.DatagramProtocol):
         self.track = ''
         self.dlna = False
         self.reset()
+
+    def _utterance(self):
+        return Utterance(
+            self.opts.get('threshold', 450),
+            silence_ms=self.opts.get('silence_ms', 1150),
+            floor=self.ambient_floor,
+        )
+
+    def _observe_ambient(self, data):
+        rms = audioop.rms(data, 2)
+        limit = max(self.opts.get('threshold', 450) * 1.5, self.ambient_floor * 2.5, 220.0)
+        if rms <= limit:
+            rate = 0.15 if rms < self.ambient_floor else 0.02
+            self.ambient_floor = max(25.0, min(1200.0, self.ambient_floor + (rms - self.ambient_floor) * rate))
 
     def filter_mic(self, data):
         # DC rejection / ~85 Hz high-pass, bounded gain, no tablet stereo assumptions.
@@ -88,10 +116,44 @@ class Box(asyncio.DatagramProtocol):
         self.prev_x = self.prev_y = 0
         self.phase = IDLE
         self.queue = bytearray()
-        self.voice = Utterance(self.opts['threshold'])
+        self.voice = self._utterance()
         self.deadline = self.done = 0
         self.waiting = False
         self.music.clear()
+
+    def listen_seamless(self):
+        # Keep HPF state intact across IDLE -> LISTEN so continuous speech has zero click.
+        self.panel.clear()
+        self.phase = LISTEN
+        self.queue = bytearray()
+        self.voice = self._utterance()
+        self.deadline = time.monotonic() + 16
+        self.done = 0
+        self.waiting = False
+        self.music.clear()
+
+    def set_volume(self, value):
+        if not self.device or esp.NumberInfo not in self.keys:
+            return None
+        current = int(self.states.get('volume', 32))
+        if isinstance(value, str):
+            low = value.strip().lower()
+            if low == 'up':
+                target = min(85, current + 10)
+            elif low == 'down':
+                target = max(5, current - 10)
+            else:
+                try:
+                    target = max(0, min(85, int(low)))
+                except ValueError:
+                    return None
+        elif isinstance(value, (int, float)):
+            target = max(0, min(85, int(round(value))))
+        else:
+            return None
+        self.device.number_command(self.keys[esp.NumberInfo], target)
+        self.states['volume'] = target
+        return target
 
     def datagram_received(self, data, addr):
         if self.phase == IDLE and len(data) % 2 == 0:
@@ -120,6 +182,8 @@ class Box(asyncio.DatagramProtocol):
                 if msg.type == WSMsgType.TEXT:
                     if msg.data == 'wake' and self.phase == IDLE and self.states.get('listen'):
                         await self.greet()
+                    elif msg.data == 'wake_seamless' and self.phase == IDLE and self.states.get('listen'):
+                        self.listen_seamless()
                     elif msg.data == 'error':
                         self.reset()
                     elif msg.data.startswith('{'):
@@ -127,11 +191,20 @@ class Box(asyncio.DatagramProtocol):
                         if 'lyrics' in event:
                             self.panel.lyrics = [str(line)[:140] for line in event['lyrics'][:3]]
                             continue
+                        if 'volume' in event:
+                            self.set_volume(event['volume'])
+                        stage = event.get('stage')
+                        if stage == 'think' and self.phase == LISTEN:
+                            self.phase, self.waiting = THINK, True
+                            self.deadline = time.monotonic() + 45
+                        elif stage == 'idle' and self.phase in (HELLO, LISTEN, THINK):
+                            self.reset()
+                            continue
                         if 'partial' in event and self.phase==LISTEN:
                             self.panel.question = str(event['partial'])[:300]
-                        if 'question' in event and self.phase==THINK:
+                        if 'question' in event and self.phase in (LISTEN, THINK):
                             self.panel.question = str(event['question'])[:300]
-                        if 'answer' in event and self.phase==THINK:
+                        if 'answer' in event and self.phase in (LISTEN, THINK):
                             self.panel.answer = str(event['answer'])[:500]
                         if 'track' not in event:
                             continue
@@ -182,7 +255,7 @@ class Box(asyncio.DatagramProtocol):
             finished = self.phase
             self.reset()
             if finished == HELLO:
-                self.phase, self.deadline = LISTEN, now+12
+                self.phase, self.deadline = LISTEN, now+14
         phase = self.phase
         if phase == IDLE:
             phase = MUSIC if self.music or now<self.music_until else IDLE if self.ws else LOST
@@ -195,6 +268,8 @@ class Box(asyncio.DatagramProtocol):
             raise ConnectionError()
         data = json.loads(result.response_data)
         self.states["fps"] = data.get("fps10",0)/10
+        if "dropped" in data:
+            self.states["dropped"] = int(data["dropped"])
         if peer is not self.ws or (self.phase != phase and phase not in (LOST, MUSIC)):
             return
         if not data['enabled'] and phase != MUSIC:
@@ -215,6 +290,7 @@ class Box(asyncio.DatagramProtocol):
             return
         raw = self.filter_mic(raw)
         if phase == IDLE:
+            self._observe_ambient(raw)
             await self.send_tablet(bytes([0])+raw)
         elif phase == LISTEN:
             if not await self.send_tablet(bytes([3])+raw):

@@ -1,5 +1,8 @@
 """Render a 1-bit caption plane only on changes. No transcript cache on disk."""
+import re
 from PIL import Image, ImageDraw, ImageFont
+
+_TOKEN = re.compile(r"[A-Za-z0-9'’.-]+|\n|[ \t]+|\S")
 
 
 class Panel:
@@ -16,12 +19,30 @@ class Panel:
 
     def wrap(self, text):
         lines, row = [], ''
-        for ch in text[:500]:
-            if ch=='\n' or self.face.getlength(row+ch)>234:
+        for tok in _TOKEN.findall(text[:500]):
+            if tok == '\n':
+                if row.strip():
+                    lines.append(row.strip())
+                row = ''
+                continue
+            if not row and tok.isspace():
+                continue
+            if self.face.getlength(row + tok) <= 234:
+                row += tok
+                continue
+            if row.strip():
                 lines.append(row.strip())
                 row = ''
-            if ch!='\n':
-                row += ch
+            if tok.isspace():
+                continue
+            if self.face.getlength(tok) <= 234:
+                row = tok
+            else:
+                for ch in tok:
+                    if row and self.face.getlength(row + ch) > 234:
+                        lines.append(row.strip())
+                        row = ''
+                    row += ch
         if row.strip():
             lines.append(row.strip())
         return lines

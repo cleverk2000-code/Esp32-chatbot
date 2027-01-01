@@ -45,7 +45,7 @@ class BoxTests(unittest.IsolatedAsyncioTestCase):
         b.done = 1
         await self.tick(voice)
         self.assertEqual(b.phase,LISTEN)
-        for _ in range(6):
+        for _ in range(10):
             await self.tick(quiet)
         self.assertEqual(b.phase,THINK)
         data = b.ws.send_bytes.await_args.args[0]
@@ -54,6 +54,20 @@ class BoxTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any(call.args[0][0]==3 for call in b.ws.send_bytes.await_args_list))
         await self.tick(enabled=False)
         self.assertEqual(b.phase,IDLE)
+
+    def test_adaptive_vad_quiet_voice_and_steady_noise(self):
+        quiet_child = b'\x00\x01\x00\xff'*960  # RMS 256 (< fixed 450)
+        vad = Utterance(450, silence_ms=600, floor=40.0)
+        self.assertFalse(vad.feed(quiet_child))
+        self.assertGreaterEqual(vad.voiced, 3840)
+        for _ in range(5):
+            done = vad.feed(quiet)
+        self.assertTrue(done)
+        fan = b'\xa0\x01\x60\xfe'*960  # RMS ~416 steady background
+        noisy = Utterance(450, silence_ms=600, floor=400.0)
+        for _ in range(20):
+            self.assertFalse(noisy.feed(fan))
+        self.assertEqual(noisy.voiced, 0)
 
     async def test_ws(self):
         b=self.box
@@ -76,6 +90,39 @@ class BoxTests(unittest.IsolatedAsyncioTestCase):
                 await asyncio.sleep(.03)
                 self.assertEqual(b.phase,ANSWER)
                 self.assertEqual(b.track,'test · artist')
+
+    async def test_seamless_wake_stage_and_volume(self):
+        import aioesphomeapi as esp
+        b = self.box
+        b.ws = None
+        b.states['listen'] = True
+        b.states['volume'] = 30
+        b.device = AsyncMock()
+        b.device.number_command = unittest.mock.MagicMock()
+        b.keys = {esp.NumberInfo: 99}
+        app = web.Application()
+        app.router.add_get('/box', b.tablet)
+        async with TestClient(TestServer(app)) as client:
+            async with client.ws_connect('/box', headers={'Authorization': 'Bearer ' + 'a'*32}) as ws:
+                await ws.send_str('wake_seamless')
+                await asyncio.sleep(.03)
+                self.assertEqual(b.phase, LISTEN)
+                self.assertFalse(b.waiting)
+                await ws.send_str('{"partial":"apple 뜻"}')
+                await asyncio.sleep(.02)
+                self.assertEqual(b.panel.question, 'apple 뜻')
+                await ws.send_str('{"stage":"think","question":"apple 뜻이 뭐야"}')
+                await asyncio.sleep(.02)
+                self.assertEqual(b.phase, THINK)
+                self.assertTrue(b.waiting)
+                await ws.send_str('{"volume":"up"}')
+                await asyncio.sleep(.02)
+                b.device.number_command.assert_called_with(99, 40)
+                self.assertEqual(b.states['volume'], 40)
+                await ws.send_str('{"stage":"idle"}')
+                await asyncio.sleep(.02)
+                self.assertEqual(b.phase, IDLE)
+                self.assertFalse(b.waiting)
 
     async def test_dlna(self):
         self.box.datagram_received(voice,None)
@@ -112,6 +159,13 @@ class BoxTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(p.pixels(MUSIC,10)),5760)
         p.lyrics=[]
         self.assertEqual(p.pixels(MUSIC,12),'-')
+
+    def test_panel_wraps_english_words_intact(self):
+        p = self.box.panel
+        lines = p.wrap('영어 단어 photosynthesis는 광합성이라는 뜻이에요. Example: Plants use sunlight.')
+        self.assertTrue(any('photosynthesis' in line for line in lines), lines)
+        self.assertTrue(any('Example:' in line for line in lines), lines)
+        self.assertTrue(any('sunlight.' in line for line in lines), lines)
 
     def test_mic(self):
         offset=self.box.filter_mic(b'\xff\x1f'*1920)

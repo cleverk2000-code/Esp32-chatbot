@@ -44,11 +44,14 @@ inline uint32_t last = 0;
 inline std::mutex lock;
 inline uint8_t fifo[16384];
 inline size_t head = 0, count = 0;
+inline uint32_t dropped = 0;
 inline void capture(const std::vector<uint8_t>& x) {
   std::lock_guard<std::mutex> g(lock);
-  for (auto b : x) {
-    fifo[head++ % sizeof fifo] = b;
+  size_t len = x.size() & ~size_t(1);
+  for (size_t i = 0; i < len; ++i) {
+    fifo[head++ % sizeof fifo] = x[i];
     if (count < sizeof fifo) ++count;
+    else ++dropped;
   }
 }
 inline void clear() {
@@ -85,6 +88,7 @@ void exchange(Json root, Speaker* speaker, int stage, const std::string& pcm, bo
   phase = (stage>=0 && stage<=7) ? stage : 5;
   root["enabled"] = enabled;
   root["fps10"]=fps10;
+  root["dropped"] = dropped;
   root["tap"] = enabled && tap;
   tap = false;
   if (!enabled && phase!=7) { clear(); return; }
